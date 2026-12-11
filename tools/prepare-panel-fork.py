@@ -19,6 +19,14 @@ for name in ("bridge", "helper", "gradle"):
 for name in ("settings.gradle.kts", "build.gradle.kts", "gradle.properties",
              "gradlew", "gradlew.bat", "start_extbridge.sh", "LICENSE","THIRD_PARTY_NOTICES.md"):
     shutil.copy2(src / name, out / name)
+# The fork builder supplies JDK 21 explicitly. Avoid resolving an unused JDK
+# auto-provisioner in our disposable build; the upstream settings stay intact.
+settings = out / "settings.gradle.kts"
+settings_text = settings.read_text()
+resolver = 'plugins {\n    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"\n}\n\n'
+if settings_text.count(resolver) != 1:
+    raise SystemExit("Upstream toolchain settings changed; review the fork staging rule")
+settings.write_text(settings_text.replace(resolver, "", 1))
 for path in out.rglob("*"):
     if not path.is_file() or path.suffix not in {".kt", ".kts", ".java", ".xml", ".pro", ".sh"}:
         continue

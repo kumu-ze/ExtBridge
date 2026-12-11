@@ -2,6 +2,13 @@
 # Linux, Java 21, official Android SDK platform 37.0 + build tools 37.0.0.
 set -euo pipefail
 : "${ANDROID_HOME:?Set ANDROID_HOME}" "${PANEL_KEYSTORE:?Set PANEL_KEYSTORE to your own PKCS12 key}" "${PANEL_STOREPASS:?Set PANEL_STOREPASS}"
+# Use one local JDK for Gradle and daemon javac; staging needs no auto-download plugin.
+: "${JAVA_HOME:?Set JAVA_HOME to a JDK 21 installation}"
+if [[ ! $("$JAVA_HOME/bin/javac" -version 2>&1) =~ ^javac[[:space:]]21([.+-]|$) ]]; then
+    echo "The fork build requires JDK 21 in JAVA_HOME" >&2
+    exit 1
+fi
+export PATH="$JAVA_HOME/bin:$PATH"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${PANEL_OUTPUT_DIR:-"$ROOT/build/panel"}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 KEY=$(realpath "$PANEL_KEYSTORE")
