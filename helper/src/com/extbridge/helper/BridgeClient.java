@@ -21,6 +21,7 @@ public class BridgeClient {
     public static final int SYS_POWER_SAVE = 4;
     public static final int SYS_OPEN_SETTINGS = 5;
     public static final int SYS_SCREEN_DIM = 6;
+    public static final int SYS_INTERNAL_PANEL = 7;
 
     public static class TaskEntry {
         public int taskId;

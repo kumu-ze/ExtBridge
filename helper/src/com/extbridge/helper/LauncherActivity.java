@@ -45,6 +45,8 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -57,6 +59,10 @@ public class LauncherActivity extends Activity {
         String searchBlob;
         Drawable icon;
     }
+
+    private static final String ICON_PREFS = "external_launcher_icons";
+    private static final String HIDDEN_ICONS = "hidden_components_v1";
+    private Set<String> mHiddenIcons = new HashSet<>();
 
     private final List<AppEntry> mAllApps = new ArrayList<>();
     private final List<AppEntry> mApps = new ArrayList<>();
@@ -141,6 +147,8 @@ public class LauncherActivity extends Activity {
             BridgeClient.requestBinder(this);
         }
         BridgeService.ensureStarted(this);
+        mHiddenIcons = new HashSet<>(getSharedPreferences(ICON_PREFS, MODE_PRIVATE)
+                .getStringSet(HIDDEN_ICONS, Collections.emptySet()));
         buildUi();
         if (!sPendingQuery.isEmpty() && mSearchInput != null) {
             mQuery = sPendingQuery;
@@ -344,7 +352,9 @@ public class LauncherActivity extends Activity {
         top.setPadding(dp(4), 0, dp(4), dp(12));
 
         mTitleView = new TextView(this);
-        mTitleView.setText("ExtBridge 扩展桌面");
+        mTitleView.setText("ExtBridge 扩展桌面 ▾");
+        mTitleView.setContentDescription("桌面管理：选择显示图标、恢复内屏");
+        mTitleView.setOnClickListener(v -> showDesktopMenu());
         mTitleView.setTextColor(Color.WHITE);
         mTitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
         mTitleView.getPaint().setFakeBoldText(true);
@@ -433,7 +443,7 @@ public class LauncherActivity extends Activity {
         top.addView(searchBox, sbLp);
 
         mBtnModeTip = new TextView(this);
-        mBtnModeTip.setText("应用规则");
+        mBtnModeTip.setText("桌面管理");
         mBtnModeTip.setTextColor(0xFFE2E8F0);
         mBtnModeTip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f);
         mBtnModeTip.setGravity(Gravity.CENTER_VERTICAL);
@@ -444,7 +454,7 @@ public class LauncherActivity extends Activity {
         mtBg.setCornerRadius(dpF(16f));
         mtBg.setStroke(1, 0x38FFFFFF);
         mBtnModeTip.setBackground(mtBg);
-        mBtnModeTip.setOnClickListener(v -> showAllAppModesPicker());
+        mBtnModeTip.setOnClickListener(v -> showDesktopMenu());
         LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mtLp.rightMargin = dp(8);
@@ -572,16 +582,14 @@ public class LauncherActivity extends Activity {
             mBtnClear.setVisibility(mQuery.isEmpty() ? View.GONE : View.VISIBLE);
         }
         mApps.clear();
-        if (mQuery.isEmpty()) {
-            mApps.addAll(mAllApps);
-        } else {
-            for (AppEntry e : mAllApps) {
-                if (e.searchBlob.contains(mQuery)) {
-                    mApps.add(e);
-                }
-            }
+        for (AppEntry e : mAllApps) {
+            if (DesktopIconVisibility.show(mHiddenIcons, getPackageName(), e.pkg, e.cls)
+                    && (mQuery.isEmpty() || e.searchBlob.contains(mQuery))) mApps.add(e);
         }
-        boolean empty = !mQuery.isEmpty() && mApps.isEmpty();
+        boolean empty = !mAllApps.isEmpty() && mApps.isEmpty();
+        if (mTvEmpty != null) mTvEmpty.setText(mQuery.isEmpty()
+                ? "暂时没有可见应用；点左上角「桌面」管理图标"
+                : "未找到可见的匹配应用；可到桌面管理恢复已隐藏图标");
         if (mTvEmpty != null) mTvEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (mGrid != null) mGrid.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (mAdapter != null) mAdapter.notifyDataSetChanged();
@@ -630,7 +638,7 @@ public class LauncherActivity extends Activity {
                 || (st.connected && (winW < st.virtW * 0.88f || winH < st.virtH * 0.88f));
 
         if (mTitleView != null) {
-            mTitleView.setText(compact ? "DeX 桌面" : "ExtBridge 扩展桌面");
+            mTitleView.setText(compact ? "DeX 桌面 ▾" : "ExtBridge 扩展桌面 ▾");
             mTitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, compact ? 13f : 15f);
         }
         if (mBtnModeTip != null) mBtnModeTip.setVisibility(compact ? View.GONE : View.VISIBLE);
@@ -798,6 +806,58 @@ public class LauncherActivity extends Activity {
     private int getAppModeLocal(String pkg) {
         Integer v = mAppModes != null ? mAppModes.get(pkg) : null;
         return v != null ? v : BridgeClient.APP_MODE_DEFAULT;
+    }
+
+    private void showDesktopMenu() {
+        String[] items = {"选择桌面展示图标", "分应用显示规则", "立即恢复内屏"};
+        mOpenDialog = new AlertDialog.Builder(this).setTitle("扩展桌面管理")
+                .setItems(items, (d, n) -> {
+                    if (n == 0) showIconPicker();
+                    else if (n == 1) showAllAppModesPicker();
+                    else new Thread(() -> {
+                        boolean ok = BridgeClient.execSysAction(BridgeClient.SYS_INTERNAL_PANEL, 0, null);
+                        runOnUiThread(() -> Toast.makeText(this,
+                                ok ? "已结束熄屏请求" : "恢复失败，请拔线或用 ADB 恢复",
+                                Toast.LENGTH_LONG).show());
+                    }, "ExtPanelRestore").start();
+                }).setNegativeButton("取消", null)
+                .setOnDismissListener(d -> { if (mOpenDialog == d) mOpenDialog = null; }).show();
+    }
+
+    private void showIconPicker() {
+        if (mAllApps.isEmpty()) {
+            Toast.makeText(this, "正在加载应用列表", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Omit protected controls entirely so a check box never lies about hiding them.
+        List<AppEntry> choices = new ArrayList<>();
+        for (AppEntry e : mAllApps)
+            if (!DesktopIconVisibility.protectedPackage(getPackageName(), e.pkg)) choices.add(e);
+        String[] labels = new String[choices.size()];
+        boolean[] checked = new boolean[choices.size()];
+        Set<String> draft = new HashSet<>(mHiddenIcons); // cancel never changes saved preferences
+        for (int i = 0; i < choices.size(); i++) {
+            AppEntry e = choices.get(i);
+            labels[i] = e.label + " · " + e.pkg;
+            checked[i] = DesktopIconVisibility.show(draft, getPackageName(), e.pkg, e.cls);
+        }
+        mOpenDialog = new AlertDialog.Builder(this)
+                .setTitle("外屏显示的图标（勾选为显示）")
+                .setMultiChoiceItems(labels, checked, (d, which, visible) -> {
+                    AppEntry e = choices.get(which);
+                    DesktopIconVisibility.choose(draft, getPackageName(), e.pkg, e.cls, visible);
+                })
+                .setPositiveButton("保存", (d, n) -> saveHiddenIcons(draft))
+                .setNegativeButton("取消", null)
+                .setNeutralButton("恢复全部", (d, n) -> saveHiddenIcons(Collections.emptySet()))
+                .setOnDismissListener(d -> { if (mOpenDialog == d) mOpenDialog = null; }).show();
+    }
+
+    private void saveHiddenIcons(Set<String> hidden) {
+        mHiddenIcons = new HashSet<>(hidden);
+        getSharedPreferences(ICON_PREFS, MODE_PRIVATE).edit()
+                .putStringSet(HIDDEN_ICONS, new HashSet<>(mHiddenIcons)).apply();
+        applyFilter(mQuery);
     }
 
     private void showAllAppModesPicker() {

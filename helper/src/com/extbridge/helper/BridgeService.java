@@ -1933,6 +1933,37 @@ public class BridgeService extends Service {
         updateBlackoutUi();
         body.addView(dexRow3);
 
+        // Only the external DeX panel can arm hardware OFF: a working external input
+        // and an immediately visible restore control are part of the safety contract.
+        if (Build.VERSION.SDK_INT >= 37) {
+            LinearLayout powerRow = new LinearLayout(ctx);
+            powerRow.setOrientation(LinearLayout.HORIZONTAL);
+            String[] labels = {"试熄 15 秒", "熄屏 15 分钟", "立即恢复内屏"};
+            int[] args = {1, 2, 0};
+            for (int i = 0; i < args.length; i++) {
+                final int arg = args[i];
+                TextView chip = makeFooterChip(ctx, labels[i]);
+                chip.setGravity(Gravity.CENTER);
+                chip.setOnClickListener(v -> {
+                    if (arg != 0 && mBlackoutActive) {
+                        Toast.makeText(ctx, "请先关闭最低亮度遮罩", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    safeBgExecute(() -> {
+                        boolean ok = BridgeClient.execSysAction(BridgeClient.SYS_INTERNAL_PANEL, arg, null);
+                        safePost(() -> Toast.makeText(ctx, ok
+                                ? (arg == 0 ? "已结束熄屏请求" : "仅请求关闭内屏，点右侧恢复")
+                                : (arg == 2 ? "请先在 15 秒试熄期间点击恢复；或系统不支持"
+                                           : "请求未完成；可拔线或用 ADB 恢复"),
+                                Toast.LENGTH_LONG).show());
+                    });
+                });
+                powerRow.addView(chip, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            body.addView(powerRow);
+        }
+
         mPanelCard.addView(body);
 
         // Footer Bar (Battery % left, Control Center + Settings right)

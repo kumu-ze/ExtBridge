@@ -57,7 +57,7 @@ New-Item -ItemType Directory -Force "$BUILD\out" | Out-Null
 Remove-Item -Recurse -Force "$BUILD\bridge_classes\*" -ErrorAction SilentlyContinue
 
 Write-Host "=== 1. Compiling ExtBridge daemon -> extbridge.jar ==="
-& javac -encoding UTF-8 --release 11 -cp $ANDROID_JAR -d "$BUILD\bridge_classes" "$ROOT\bridge\src\com\extbridge\daemon\ExtBridge.java"
+& javac -encoding UTF-8 --release 11 -cp $ANDROID_JAR -d "$BUILD\bridge_classes" "$ROOT\bridge\src\com\extbridge\daemon\ExtBridge.java" "$ROOT\bridge\src\com\extbridge\daemon\PanelLease.java"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $bridgeClasses = Get-ChildItem -Recurse -Filter "*.class" "$BUILD\bridge_classes" | ForEach-Object { $_.FullName }

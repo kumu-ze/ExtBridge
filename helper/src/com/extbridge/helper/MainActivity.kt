@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
             "180° 倒置横屏",
             "270° 逆时针竖屏",
         )
-        private val DPI_QUICK_PRESETS = listOf(120, 160, 200, 240, 280)
+        private val DPI_QUICK_PRESETS = listOf(120, 160, 200, 240, 280, 420)
 
         private const val PREF_ONBOARDING = "extbridge_onboarding"
         private const val KEY_STARTUP_PERMS_DONE = "startup_perms_done"
@@ -1153,13 +1153,13 @@ class MainActivity : ComponentActivity() {
             SliderPreference(
                 title = "界面缩放密度 (DPI)",
                 summary = "等效最小宽度 sw${swDp}dp · ${if (isTabletSw) "平板大屏布局 (sw≥600dp)" else "紧凑布局 (建议降低 DPI 触发大屏 UI)"}",
-                value = selDpi.coerceIn(100, 320).toFloat(),
-                valueRange = 100f..320f,
+                value = selDpi.coerceIn(100, 420).toFloat(),
+                valueRange = 100f..420f,
                 valueText = "${selDpi} dpi",
                 showKeyPoints = true,
-                keyPoints = listOf(120f, 160f, 200f, 240f, 280f),
+                keyPoints = DPI_QUICK_PRESETS.map { it.toFloat() },
                 onValueChange = { v ->
-                    selDpi = ((v / 4f).roundToInt() * 4).coerceIn(100, 320)
+                    selDpi = ((v / 4f).roundToInt() * 4).coerceIn(100, 420)
                 },
             )
 

@@ -1,3 +1,5 @@
+> **Konon 非官方 Android 17 分支**：[使用与构建说明](docs/KONON_PANEL.md)。新增外屏控制内屏试熄／恢复、420 DPI、外屏桌面图标选择。未在 HyperOS 真机验证。下文为原上游文档。
+
 # ExtBridge (`v3.5.6`) — Android 免 Root Type-C 类 DeX 扩展桌面与增强镜像副屏系统
 
 > **无需 Root · 单 APK 四模自激活（无线调试 / Shizuku / Root / 电脑 ADB）· Xiaomi HyperOS 原生澎湃视觉 (`Compose + Miuix`) · 支持「DeX 独立扩展桌面」与「增强原生镜像信息副屏」双工作模式 · [📖 完整图文使用说明书](docs/USER_GUIDE.md) · [🚀 对比 v3.2 全量升级图文与激活详解](docs/UPGRADE_FROM_v3.2.md) · [📝 更新日志](CHANGELOG.md)**

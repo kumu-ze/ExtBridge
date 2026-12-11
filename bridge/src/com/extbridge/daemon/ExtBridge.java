@@ -2050,6 +2050,7 @@ public class ExtBridge implements Runnable {
 
     private static void cleanupDisplay(boolean unbindWm) {
         synchronized (sDisplayLock) {
+            sPanelLease.stop(false);
             if (unbindWm && sShuttingDown && sCleanupDoneOnShutdown) {
                 return;
             }
@@ -3792,6 +3793,7 @@ public class ExtBridge implements Runnable {
                         tok.linkToDeath(() -> {
                             if (sHelperProcToken == tok) {
                                 sHelperProcToken = null;
+                                sPanelLease.stop(false);
                                 releaseStaleMouseDragOnHelperDeath();
                             }
                         }, 0);
@@ -6147,9 +6149,31 @@ public class ExtBridge implements Runnable {
         }
     }
 
+    private static final PanelLease sPanelLease = new PanelLease();
+
+    private static boolean controlInternalPanel(int arg) {
+        synchronized (sDisplayLock) {
+            if (arg == 0) return sPanelLease.stop(true);
+            if ((arg != 1 && arg != 2) || Build.VERSION.SDK_INT < 37 || sShuttingDown
+                    || sMirrorMode != 0 || sVdId <= 0 || sExtId <= 0 || sDm == null) return false;
+            final Display internal = sDm.getDisplay(Display.DEFAULT_DISPLAY);
+            final Display external = sDm.getDisplay(sExtId);
+            final IBinder owner = sHelperProcToken;
+            android.app.KeyguardManager km = (android.app.KeyguardManager) sCtx.getSystemService(Context.KEYGUARD_SERVICE);
+            PowerManager pm = (PowerManager) sCtx.getSystemService(Context.POWER_SERVICE);
+            if (owner == null || !owner.pingBinder() || km == null || km.isKeyguardLocked()
+                    || pm == null || !pm.isInteractive() || internal == null || !internal.isValid()
+                    || getDisplayType(internal) != 1 || internal.getState() != Display.STATE_ON
+                    || external == null || !external.isValid() || getDisplayType(external) != 2
+                    || external.getState() != Display.STATE_ON) return false;
+            return sPanelLease.start(arg == 2);
+        }
+    }
+
     private static boolean execSysAction(int act, int arg, String str) {
         sLastSysCheckMs = 0L;
         try {
+            if (act == 7) return controlInternalPanel(arg);
             if (act == 6) { // Main screen minimum brightness / blackout toggle
                 return setMainScreenDim(arg);
             } else if (act == 1) { // Wi-Fi toggle
