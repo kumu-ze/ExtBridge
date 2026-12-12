@@ -222,6 +222,8 @@ public class BridgeService extends Service {
     // Win11 Quick Settings Flyout window (no brightness slider)
     private FrameLayout mPanelRoot;
     private LinearLayout mPanelCard;
+    private TextView mPanelPowerHint;
+    private TextView mPanelRestore;
     private WindowManager.LayoutParams mPanelLp;
     private boolean mPanelOpen = false;
     private boolean mTrayPressed = false;
@@ -1194,6 +1196,33 @@ public class BridgeService extends Service {
         }
     }
 
+    /** Launcher shortcut: navigation only. Hardware requests stay on the external flyout. */
+    public static void openExternalPanelFromUi(Context context) {
+        final BridgeService svc = sInstance;
+        if (svc == null || svc.mDestroyed || svc.mHandler == null) {
+            Toast.makeText(context, "请先启动 ExtBridge · Konon 服务", Toast.LENGTH_LONG).show();
+            return;
+        }
+        svc.safePost(() -> {
+            BridgeClient.Status st = svc.mLastStatus;
+            String reason = null;
+            if (st == null || !st.connected) {
+                reason = "Konon 未连接，请从本版控制台激活服务";
+            } else if (st.mirrorMode != BridgeClient.MIRROR_MODE_DEX || st.vdId <= 0 || st.extId <= 0) {
+                reason = "请连接 USB-C 实体外屏，切换至 DeX 桌面";
+            } else if (svc.mPanelRoot == null || !svc.mPanelRoot.isAttachedToWindow()
+                    || st.vdId != svc.mAttachedVdId) {
+                reason = "外屏面板未就绪，请检查 Konon 悬浮窗或无障碍权限";
+            }
+            if (reason != null) {
+                Toast.makeText(context, reason, Toast.LENGTH_LONG).show();
+                svc.pollRemoteStateAsync();
+                return;
+            }
+            svc.setPanelOpen(true);
+        });
+    }
+
     public static void setLauncherOverlayHost(ViewGroup host, int displayId) {
         sLauncherHost = host;
         sLauncherHostDisplayId = displayId;
@@ -1551,6 +1580,8 @@ public class BridgeService extends Service {
         // Right: Win11 System Tray Pill (Wi-Fi, Vol, Battery %, Clock + Date)
         mTrayBtn = new LinearLayout(ctx);
         mTrayBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mTrayBtn.setContentDescription("Konon 外屏控制面板，内屏试熄与恢复");
+        mTrayBtn.setTooltipText("内屏控制 · 试熄 15 秒 / 立即恢复内屏");
         mTrayBtn.setGravity(Gravity.CENTER_VERTICAL);
         mTrayBtn.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
         updateTrayPillBackground(false);
@@ -1667,7 +1698,26 @@ public class BridgeService extends Service {
     }
 
     private void buildWin11PanelOverlay(Context ctx, BridgeClient.Status st) {
-        mPanelRoot = new FrameLayout(ctx);
+        // WindowManager overlays and launcher-hosted flyouts have different height
+        // constraints. Keep the recovery row fixed; only the other controls scroll.
+        mPanelRoot = new FrameLayout(ctx) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int h = mOverlayH;
+                if (mInLauncherHost && sLauncherHost != null && sLauncherHost.getHeight() > 0) {
+                    h = sLauncherHost.getHeight();
+                }
+                int dock = mDockRoot != null && mDockRoot.getHeight() > 0
+                        ? mDockRoot.getHeight() : dp(ctx, 46);
+                int limit = h - dock - dp(ctx, 34); // top / flyout gap / dock margin
+                if (limit > 0 && MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY) {
+                    if (MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST) {
+                        limit = Math.min(limit, MeasureSpec.getSize(heightSpec));
+                    }
+                    heightSpec = MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         mPanelRoot.setClipToPadding(false);
         mPanelRoot.setClipChildren(false);
         mPanelRoot.setPadding(dp(ctx, 8), dp(ctx, 14), dp(ctx, 8), dp(ctx, 8));
@@ -1680,6 +1730,45 @@ public class BridgeService extends Service {
         panelBg.setCornerRadius(dp(ctx, 22));
         panelBg.setStroke(1, HyperUi.FLYOUT_STROKE);
         mPanelCard.setBackground(panelBg);
+
+        LinearLayout powerRow = new LinearLayout(ctx);
+        powerRow.setOrientation(LinearLayout.HORIZONTAL);
+        powerRow.setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), 0);
+        TextView trial = makeFooterChip(ctx, "试熄 15 秒");
+        trial.setGravity(Gravity.CENTER);
+        trial.setMinHeight(dp(ctx, 40));
+        trial.setOnClickListener(v -> requestInternalPanel(ctx, 1));
+        LinearLayout.LayoutParams trialLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        trialLp.rightMargin = dp(ctx, 8);
+        powerRow.addView(trial, trialLp);
+        mPanelRestore = makeFooterChip(ctx, "立即恢复内屏");
+        mPanelRestore.setGravity(Gravity.CENTER);
+        mPanelRestore.setMinHeight(dp(ctx, 40));
+        HyperUi.styleHyperChip(mPanelRestore, true);
+        mPanelRestore.setOnClickListener(v -> requestInternalPanel(ctx, 0));
+        powerRow.addView(mPanelRestore, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        mPanelCard.addView(powerRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        mPanelPowerHint = new TextView(ctx);
+        mPanelPowerHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        mPanelPowerHint.setTextColor(0xFFCBD5E1);
+        mPanelPowerHint.setPadding(dp(ctx, 16), dp(ctx, 7), dp(ctx, 16), dp(ctx, 4));
+        mPanelPowerHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        mPanelPowerHint.setText(panelHint());
+        mPanelCard.addView(mPanelPowerHint, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
+        mPanelCard.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout controls = new LinearLayout(ctx);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(controls, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1933,38 +2022,15 @@ public class BridgeService extends Service {
         updateBlackoutUi();
         body.addView(dexRow3);
 
-        // Only the external DeX panel can arm hardware OFF: a working external input
-        // and an immediately visible restore control are part of the safety contract.
-        if (Build.VERSION.SDK_INT >= 37) {
-            LinearLayout powerRow = new LinearLayout(ctx);
-            powerRow.setOrientation(LinearLayout.HORIZONTAL);
-            String[] labels = {"试熄 15 秒", "熄屏 15 分钟", "立即恢复内屏"};
-            int[] args = {1, 2, 0};
-            for (int i = 0; i < args.length; i++) {
-                final int arg = args[i];
-                TextView chip = makeFooterChip(ctx, labels[i]);
-                chip.setGravity(Gravity.CENTER);
-                chip.setOnClickListener(v -> {
-                    if (arg != 0 && mBlackoutActive) {
-                        Toast.makeText(ctx, "请先关闭最低亮度遮罩", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    safeBgExecute(() -> {
-                        boolean ok = BridgeClient.execSysAction(BridgeClient.SYS_INTERNAL_PANEL, arg, null);
-                        safePost(() -> Toast.makeText(ctx, ok
-                                ? (arg == 0 ? "已结束熄屏请求" : "仅请求关闭内屏，点右侧恢复")
-                                : (arg == 2 ? "请先在 15 秒试熄期间点击恢复；或系统不支持"
-                                           : "请求未完成；可拔线或用 ADB 恢复"),
-                                Toast.LENGTH_LONG).show());
-                    });
-                });
-                powerRow.addView(chip, new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            }
-            body.addView(powerRow);
-        }
-
-        mPanelCard.addView(body);
+        TextView extend = makeFooterChip(ctx, "熄屏 15 分钟 · 需先试熄并手动恢复");
+        extend.setGravity(Gravity.CENTER);
+        extend.setOnClickListener(v -> requestInternalPanel(ctx, 2));
+        LinearLayout.LayoutParams extendLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        extendLp.topMargin = dp(ctx, 6);
+        body.addView(extend, extendLp);
+        controls.addView(body, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // Footer Bar (Battery % left, Control Center + Settings right)
         LinearLayout footer = new LinearLayout(ctx);
@@ -2000,9 +2066,9 @@ public class BridgeService extends Service {
         btnSysSet.setOnClickListener(v -> openExtSettings(Settings.ACTION_SETTINGS));
         footer.addView(btnSysSet);
 
-        mPanelCard.addView(footer);
+        controls.addView(footer);
         mPanelRoot.addView(mPanelCard, new FrameLayout.LayoutParams(
-                dp(ctx, 338), FrameLayout.LayoutParams.WRAP_CONTENT));
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         mPanelRoot.setVisibility(View.GONE);
         mPanelOpen = false;
 
@@ -2012,8 +2078,7 @@ public class BridgeService extends Service {
                 mWinType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         mPanelLp.gravity = Gravity.TOP | Gravity.LEFT;
         mPanelLp.x = Math.max(16, st.virtW - dp(ctx, 366));
@@ -2034,6 +2099,61 @@ public class BridgeService extends Service {
             if ((rt - l) != (or - ol) || (b - t) != (ob - ot)) {
                 repositionPanel();
             }
+        });
+    }
+
+    private String panelHint() {
+        if (Build.VERSION.SDK_INT < 37) {
+            return "Konon · 试熄需要 Android 17（当前 API " + Build.VERSION.SDK_INT + "）";
+        }
+        if (mBlackoutActive) return "请先关闭下方的最低亮度遮罩，再试熄";
+        return "Konon · 试熄后，请在 15 秒内从外屏点右侧恢复";
+    }
+
+    private void showPanelResult(Context context, String message) {
+        if (mPanelPowerHint != null) mPanelPowerHint.setText(message);
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void requestInternalPanel(Context ctx, int arg) {
+        // Restore must remain available even if OFF's SDK, lease or display checks fail.
+        if (arg != 0) {
+            if (Build.VERSION.SDK_INT < 37 || mBlackoutActive) {
+                showPanelResult(ctx, panelHint());
+                return;
+            }
+            BridgeClient.Status st = mLastStatus;
+            if (st == null || !st.connected || st.vdId <= 0 || st.vdId != mAttachedVdId
+                    || st.extId <= 0 || st.mirrorMode != BridgeClient.MIRROR_MODE_DEX) {
+                showPanelResult(ctx, "请连接 USB-C 实体外屏，并在 Konon 启动 DeX");
+                return;
+            }
+            Rect visible = new Rect();
+            if (!mPanelOpen || mPanelRestore == null || !mPanelRestore.isShown()
+                    || !mPanelRestore.getLocalVisibleRect(visible)
+                    || visible.width() < mPanelRestore.getWidth()
+                    || visible.height() < mPanelRestore.getHeight()) {
+                showPanelResult(ctx, "恢复按钮未完整显示，已取消试熄。请调整外屏布局");
+                return;
+            }
+        }
+        final TextView target = mPanelPowerHint;
+        safeBgExecute(() -> {
+            boolean ok = BridgeClient.execSysAction(BridgeClient.SYS_INTERNAL_PANEL, arg, null);
+            safePost(() -> {
+                if (mPanelPowerHint != target) return;
+                String result;
+                if (arg == 0) {
+                    result = ok ? "已结束内屏熄屏请求" : "恢复请求失败，请重试或拔下外屏";
+                } else if (ok) {
+                    result = arg == 1 ? "试熄请求已发出，请在 15 秒内点右侧恢复"
+                            : "已请求限时熄屏，随时可点右侧恢复";
+                } else {
+                    result = arg == 1 ? "未能试熄，请检查亮屏解锁、实体外屏和系统支持"
+                            : "未能延长，请先在试熄期间手动恢复，并检查系统支持";
+                }
+                showPanelResult(ctx, result);
+            });
         });
     }
 
@@ -2675,6 +2795,7 @@ public class BridgeService extends Service {
         mPanelCard.animate().cancel();
         if (open) {
             mPanelRoot.setVisibility(View.VISIBLE);
+            if (mPanelPowerHint != null) mPanelPowerHint.setText(panelHint());
             repositionPanel();
             refreshLocalHardwareViews();
             pollRemoteStateAsync();
@@ -3132,9 +3253,10 @@ public class BridgeService extends Service {
                 if (sLauncherHost.getWidth() > 0) surfW = sLauncherHost.getWidth();
                 if (sLauncherHost.getHeight() > 0) surfH = sLauncherHost.getHeight();
             }
-            int pw = mPanelRoot.getWidth();
+            if (surfW <= 0 || surfH <= 0) return;
+            int inset = dp(mExtCtx, 14);
+            int pw = Math.min(dp(mExtCtx, 354), Math.max(1, surfW - inset * 2));
             int ph = mPanelRoot.getHeight();
-            if (pw <= 0) pw = dp(mExtCtx, 338);
             if (ph <= 0) ph = dp(mExtCtx, 320);
 
             int dockW = (mDockRoot != null && mDockRoot.getWidth() > 0) ? mDockRoot.getWidth() : dp(mExtCtx, 520);
@@ -3147,16 +3269,18 @@ public class BridgeService extends Service {
                     ? mDockRoot.getTop()
                     : (surfH - dockBottomMargin - dockH);
 
-            int x = Math.min(surfW - pw - dp(mExtCtx, 14), Math.max(dp(mExtCtx, 14), anchorRight - pw));
-            int y = Math.max(dp(mExtCtx, 14), anchorTop - ph - dp(mExtCtx, 10));
+            int x = Math.max(0, Math.min(surfW - pw - inset, Math.max(inset, anchorRight - pw)));
+            int y = Math.max(inset, anchorTop - ph - dp(mExtCtx, 10));
+            mPanelLp.width = pw;
             mPanelLp.x = x;
             mPanelLp.y = y;
             if (mInLauncherHost) {
                 ViewGroup.LayoutParams raw = mPanelRoot.getLayoutParams();
                 if (raw instanceof FrameLayout.LayoutParams) {
                     FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) raw;
-                    if (flp.leftMargin != x || flp.topMargin != y) {
+                    if (flp.leftMargin != x || flp.topMargin != y || flp.width != pw) {
                         flp.gravity = Gravity.TOP | Gravity.LEFT;
+                        flp.width = pw;
                         flp.leftMargin = x;
                         flp.topMargin = y;
                         mPanelRoot.setLayoutParams(flp);
@@ -4509,6 +4633,8 @@ public class BridgeService extends Service {
         mBtnPanelSplit = null;
         mPanelRoot = null;
         mPanelCard = null;
+        mPanelPowerHint = null;
+        mPanelRestore = null;
         mPanelOpen = false;
         mTrayPressed = false;
         mHandler.removeCallbacks(mOutsideDismissTask);

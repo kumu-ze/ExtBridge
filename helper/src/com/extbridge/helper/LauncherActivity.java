@@ -8,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -63,6 +64,23 @@ public class LauncherActivity extends Activity {
     private static final String ICON_PREFS = "external_launcher_icons";
     private static final String HIDDEN_ICONS = "hidden_components_v1";
     private Set<String> mHiddenIcons = new HashSet<>();
+    // A second desktop instance can remain alive while the user edits another.
+    // Keep a strong reference; SharedPreferences only weakly holds its listeners.
+    private final SharedPreferences.OnSharedPreferenceChangeListener mIconPrefsChanged =
+            (prefs, key) -> {
+                if ((key == null || HIDDEN_ICONS.equals(key)) && !isDestroyed()) reloadHiddenIcons();
+            };
+
+    private SharedPreferences iconPrefs() {
+        return getSharedPreferences(ICON_PREFS, MODE_PRIVATE);
+    }
+
+    private void reloadHiddenIcons() {
+        Set<String> latest = new HashSet<>(iconPrefs().getStringSet(HIDDEN_ICONS, Collections.emptySet()));
+        if (latest.equals(mHiddenIcons)) return;
+        mHiddenIcons = latest;
+        applyFilter(mQuery);
+    }
 
     private final List<AppEntry> mAllApps = new ArrayList<>();
     private final List<AppEntry> mApps = new ArrayList<>();
@@ -75,7 +93,7 @@ public class LauncherActivity extends Activity {
     private TextView mTvEmpty;
     private GridView mGrid;
     private TextView mTitleView;
-    private TextView mBtnModeTip;
+    private TextView mBtnIcons;
     private TextView mBtnWpRefresh;
     private TextView mHeaderInfo;
     private TextView mSplitBanner;
@@ -147,8 +165,7 @@ public class LauncherActivity extends Activity {
             BridgeClient.requestBinder(this);
         }
         BridgeService.ensureStarted(this);
-        mHiddenIcons = new HashSet<>(getSharedPreferences(ICON_PREFS, MODE_PRIVATE)
-                .getStringSet(HIDDEN_ICONS, Collections.emptySet()));
+        mHiddenIcons = new HashSet<>(iconPrefs().getStringSet(HIDDEN_ICONS, Collections.emptySet()));
         buildUi();
         if (!sPendingQuery.isEmpty() && mSearchInput != null) {
             mQuery = sPendingQuery;
@@ -201,6 +218,8 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        iconPrefs().registerOnSharedPreferenceChangeListener(mIconPrefsChanged);
+        reloadHiddenIcons();
         BridgeService.setDockHidden(false);
         BridgeService.setLauncherOverlayHost(mOverlayHost, getDisplay() != null ? getDisplay().getDisplayId() : -1);
     }
@@ -234,6 +253,7 @@ public class LauncherActivity extends Activity {
 
     @Override
     protected void onStop() {
+        iconPrefs().unregisterOnSharedPreferenceChangeListener(mIconPrefsChanged);
         mWasStopped = true;
         BridgeService.clearLauncherOverlayHost(mOverlayHost);
         super.onStop();
@@ -352,8 +372,11 @@ public class LauncherActivity extends Activity {
         top.setPadding(dp(4), 0, dp(4), dp(12));
 
         mTitleView = new TextView(this);
-        mTitleView.setText("ExtBridge 扩展桌面 ▾");
-        mTitleView.setContentDescription("桌面管理：选择显示图标、恢复内屏");
+        mTitleView.setText("Konon 桌面 ▾");
+        mTitleView.setSingleLine(true);
+        mTitleView.setMinHeight(dp(40));
+        mTitleView.setGravity(Gravity.CENTER_VERTICAL);
+        mTitleView.setContentDescription("Konon 桌面管理：选择图标、前往内屏控制、立即恢复内屏");
         mTitleView.setOnClickListener(v -> showDesktopMenu());
         mTitleView.setTextColor(Color.WHITE);
         mTitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
@@ -442,23 +465,27 @@ public class LauncherActivity extends Activity {
         sbLp.rightMargin = dp(12);
         top.addView(searchBox, sbLp);
 
-        mBtnModeTip = new TextView(this);
-        mBtnModeTip.setText("桌面管理");
-        mBtnModeTip.setTextColor(0xFFE2E8F0);
-        mBtnModeTip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f);
-        mBtnModeTip.setGravity(Gravity.CENTER_VERTICAL);
-        mBtnModeTip.setPadding(dp(11), dp(5), dp(11), dp(5));
-        HyperUi.setStartIcon(mBtnModeTip, HyperUi.ICON_SLIDERS, 0xFF7AC0FF, 13f, 5f);
+        mBtnIcons = new TextView(this);
+        mBtnIcons.setText("图标");
+        mBtnIcons.setMinHeight(dp(40));
+        mBtnIcons.setSingleLine(true);
+        mBtnIcons.setTextColor(0xFFE2E8F0);
+        mBtnIcons.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f);
+        mBtnIcons.setGravity(Gravity.CENTER_VERTICAL);
+        mBtnIcons.setPadding(dp(11), dp(5), dp(11), dp(5));
+        HyperUi.setStartIcon(mBtnIcons, HyperUi.ICON_SLIDERS, 0xFF7AC0FF, 13f, 5f);
         GradientDrawable mtBg = new GradientDrawable();
         mtBg.setColor(0x66161922);
         mtBg.setCornerRadius(dpF(16f));
         mtBg.setStroke(1, 0x38FFFFFF);
-        mBtnModeTip.setBackground(mtBg);
-        mBtnModeTip.setOnClickListener(v -> showDesktopMenu());
+        mBtnIcons.setBackground(mtBg);
+        mBtnIcons.setOnClickListener(v -> showIconPicker());
         LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mtLp.rightMargin = dp(8);
-        top.addView(mBtnModeTip, mtLp);
+        // Keep the management entry next to the title, before measured search/status
+        // widgets. In split screen or at high density it must never be hidden.
+        top.addView(mBtnIcons, 1, mtLp);
 
         mBtnWpRefresh = new TextView(this);
         mBtnWpRefresh.setText("同步壁纸");
@@ -583,16 +610,36 @@ public class LauncherActivity extends Activity {
         }
         mApps.clear();
         for (AppEntry e : mAllApps) {
-            if (DesktopIconVisibility.show(mHiddenIcons, getPackageName(), e.pkg, e.cls)
-                    && (mQuery.isEmpty() || e.searchBlob.contains(mQuery))) mApps.add(e);
+            if (DesktopIconVisibility.matches(mHiddenIcons, getPackageName(), e.pkg, e.cls,
+                    e.searchBlob, mQuery)) mApps.add(e);
         }
+        updateIconButton();
         boolean empty = !mAllApps.isEmpty() && mApps.isEmpty();
         if (mTvEmpty != null) mTvEmpty.setText(mQuery.isEmpty()
-                ? "暂时没有可见应用；点左上角「桌面」管理图标"
-                : "未找到可见的匹配应用；可到桌面管理恢复已隐藏图标");
+                ? "暂无可见应用，点左上角「图标」调整"
+                : "未找到可见的匹配应用，点「图标」恢复隐藏项");
         if (mTvEmpty != null) mTvEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (mGrid != null) mGrid.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (mAdapter != null) mAdapter.notifyDataSetChanged();
+    }
+
+    private int hiddenIconCount() {
+        int total = 0;
+        for (AppEntry e : mAllApps) {
+            if (!DesktopIconVisibility.show(mHiddenIcons, getPackageName(), e.pkg, e.cls)) total++;
+        }
+        return total;
+    }
+
+    private void updateIconButton() {
+        if (mBtnIcons == null) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int px = mRoot != null && mRoot.getWidth() > 0 ? mRoot.getWidth() : dm.widthPixels;
+        int hidden = hiddenIconCount();
+        String text = px < dp(420) ? "图标" : "桌面图标";
+        if (hidden != 0) text += " · 隐" + hidden;
+        mBtnIcons.setText(text);
+        mBtnIcons.setContentDescription("选择桌面展示图标，已隐藏 " + hidden + " 项");
     }
 
     private void adjustColumns() {
@@ -637,11 +684,12 @@ public class LauncherActivity extends Activity {
         boolean compact = singleEmpty
                 || (st.connected && (winW < st.virtW * 0.88f || winH < st.virtH * 0.88f));
 
+        compact |= winW < dp(760);
         if (mTitleView != null) {
-            mTitleView.setText(compact ? "DeX 桌面 ▾" : "ExtBridge 扩展桌面 ▾");
+            mTitleView.setText(compact ? "Konon ▾" : "Konon 桌面 ▾");
             mTitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, compact ? 13f : 15f);
         }
-        if (mBtnModeTip != null) mBtnModeTip.setVisibility(compact ? View.GONE : View.VISIBLE);
+        updateIconButton();
         if (mBtnWpRefresh != null) mBtnWpRefresh.setVisibility(compact ? View.GONE : View.VISIBLE);
         if (mHeaderInfo != null) mHeaderInfo.setVisibility(compact ? View.GONE : View.VISIBLE);
 
@@ -697,6 +745,7 @@ public class LauncherActivity extends Activity {
                 loaded.add(e);
             }
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 mAllApps.clear();
                 mAllApps.addAll(loaded);
                 applyFilter(mQuery);
@@ -809,12 +858,13 @@ public class LauncherActivity extends Activity {
     }
 
     private void showDesktopMenu() {
-        String[] items = {"选择桌面展示图标", "分应用显示规则", "立即恢复内屏"};
+        String[] items = {"内屏控制 · 试熄 15 秒", "立即恢复内屏", "选择桌面展示图标", "分应用显示规则"};
         mOpenDialog = new AlertDialog.Builder(this).setTitle("扩展桌面管理")
                 .setItems(items, (d, n) -> {
-                    if (n == 0) showIconPicker();
-                    else if (n == 1) showAllAppModesPicker();
-                    else new Thread(() -> {
+                    if (n == 0) BridgeService.openExternalPanelFromUi(this);
+                    else if (n == 2) showIconPicker();
+                    else if (n == 3) showAllAppModesPicker();
+                    else if (n == 1) new Thread(() -> {
                         boolean ok = BridgeClient.execSysAction(BridgeClient.SYS_INTERNAL_PANEL, 0, null);
                         runOnUiThread(() -> Toast.makeText(this,
                                 ok ? "已结束熄屏请求" : "恢复失败，请拔线或用 ADB 恢复",
@@ -831,23 +881,36 @@ public class LauncherActivity extends Activity {
         }
         // Omit protected controls entirely so a check box never lies about hiding them.
         List<AppEntry> choices = new ArrayList<>();
-        for (AppEntry e : mAllApps)
-            if (!DesktopIconVisibility.protectedPackage(getPackageName(), e.pkg)) choices.add(e);
+        Map<String, Integer> labelCounts = new HashMap<>();
+        for (AppEntry e : mAllApps) {
+            if (DesktopIconVisibility.protectedPackage(getPackageName(), e.pkg)) continue;
+            choices.add(e);
+            String label = e.label + " · " + e.pkg;
+            labelCounts.put(label, labelCounts.getOrDefault(label, 0) + 1);
+        }
+        if (choices.isEmpty()) {
+            Toast.makeText(this, "只有受保护的控制入口，没有可隐藏的图标", Toast.LENGTH_SHORT).show();
+            return;
+        }
         String[] labels = new String[choices.size()];
         boolean[] checked = new boolean[choices.size()];
-        Set<String> draft = new HashSet<>(mHiddenIcons); // cancel never changes saved preferences
+        Set<String> original = new HashSet<>(mHiddenIcons);
+        Set<String> draft = new HashSet<>(original); // cancel never changes saved preferences
         for (int i = 0; i < choices.size(); i++) {
             AppEntry e = choices.get(i);
             labels[i] = e.label + " · " + e.pkg;
+            // Multiple activities may have the same label and package.
+            if (labelCounts.get(labels[i]) > 1) labels[i] += " / " + e.cls;
             checked[i] = DesktopIconVisibility.show(draft, getPackageName(), e.pkg, e.cls);
         }
         mOpenDialog = new AlertDialog.Builder(this)
-                .setTitle("外屏显示的图标（勾选为显示）")
+                .setTitle("Konon 桌面 · 勾选显示，取消勾选隐藏")
                 .setMultiChoiceItems(labels, checked, (d, which, visible) -> {
                     AppEntry e = choices.get(which);
                     DesktopIconVisibility.choose(draft, getPackageName(), e.pkg, e.cls, visible);
                 })
-                .setPositiveButton("保存", (d, n) -> saveHiddenIcons(draft))
+                .setPositiveButton("保存", (d, n) -> saveHiddenIcons(
+                        DesktopIconVisibility.merge(mHiddenIcons, original, draft)))
                 .setNegativeButton("取消", null)
                 .setNeutralButton("恢复全部", (d, n) -> saveHiddenIcons(Collections.emptySet()))
                 .setOnDismissListener(d -> { if (mOpenDialog == d) mOpenDialog = null; }).show();
@@ -855,9 +918,10 @@ public class LauncherActivity extends Activity {
 
     private void saveHiddenIcons(Set<String> hidden) {
         mHiddenIcons = new HashSet<>(hidden);
-        getSharedPreferences(ICON_PREFS, MODE_PRIVATE).edit()
-                .putStringSet(HIDDEN_ICONS, new HashSet<>(mHiddenIcons)).apply();
+        iconPrefs().edit().putStringSet(HIDDEN_ICONS, new HashSet<>(mHiddenIcons)).apply();
         applyFilter(mQuery);
+        Toast.makeText(this, "仅 Konon 桌面和搜索：已隐藏 " + hiddenIconCount()
+                + " 项，设置和控制入口始终保留", Toast.LENGTH_SHORT).show();
     }
 
     private void showAllAppModesPicker() {
@@ -918,7 +982,7 @@ public class LauncherActivity extends Activity {
                 (cur == 1 ? "● " : "") + "强制横屏全屏（适合红果短剧等竖屏视频类 App）",
                 (cur == 2 ? "● " : "") + "竖屏居中兼容（适合拼多多等固定比例竖屏页面）"
         };
-        mOpenDialog = new AlertDialog.Builder(this)
+        AlertDialog.Builder menu = new AlertDialog.Builder(this)
                 .setTitle(e.label + "\n" + e.pkg)
                 .setItems(labels, (dialog, which) -> {
                     if (which == 0 || which == 1) {
@@ -942,8 +1006,16 @@ public class LauncherActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setOnDismissListener(d -> {
                     if (mOpenDialog == d) mOpenDialog = null;
-                })
-                .show();
+                });
+        if (!DesktopIconVisibility.protectedPackage(getPackageName(), e.pkg)) {
+            boolean shown = DesktopIconVisibility.show(mHiddenIcons, getPackageName(), e.pkg, e.cls);
+            menu.setNeutralButton(shown ? "隐藏此图标" : "显示此图标", (dialog, which) -> {
+                Set<String> edit = new HashSet<>(mHiddenIcons);
+                DesktopIconVisibility.choose(edit, getPackageName(), e.pkg, e.cls, !shown);
+                saveHiddenIcons(edit);
+            });
+        }
+        mOpenDialog = menu.show();
     }
 
     private class AppAdapter extends BaseAdapter {

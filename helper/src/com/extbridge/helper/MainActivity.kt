@@ -793,6 +793,19 @@ class MainActivity : ComponentActivity() {
         val st = daemonStatus
         val allPermsOk = notifGranted && overlayGranted && a11yGranted
 
+        if (packageName.startsWith("com.kumuze.extbridge.")) {
+            SmallTitle("Konon 外屏控制", insideMargin = PaddingValues(horizontal = 6.dp, vertical = 2.dp))
+            Card(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text = "插入 USB-C 实体外屏后，请用外屏鼠标操作。",
+                        fontWeight = FontWeight.SemiBold)
+                    Text(text = "内屏试熄：外屏 Dock 右下角电池·时钟面板 → 内屏控制。"
+                        + " 图标筛选：ExtBridge 外屏启动器 → 图标，不影响 HyperOS 系统桌面。")
+                    Text(text = "设备 Android API ${android.os.Build.VERSION.SDK_INT} · 原版和测试版不要同时启动服务。")
+                }
+            }
+        }
+
         if (!allPermsOk) {
             Card(
                 colors = CardDefaults.defaultColors(color = HyperAmber.copy(alpha = 0.14f)),

@@ -9,6 +9,10 @@ if [[ ! $("$JAVA_HOME/bin/javac" -version 2>&1) =~ ^javac[[:space:]]21([.+-]|$) 
     exit 1
 fi
 export PATH="$JAVA_HOME/bin:$PATH"
+PACKAGE=com.kumuze.extbridge.helper
+if [[ "${PANEL_TEST_SIDE_BY_SIDE:-0}" == 1 ]]; then
+    PACKAGE=com.kumuze.extbridge.v2.helper
+fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${PANEL_OUTPUT_DIR:-"$ROOT/build/panel"}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 KEY=$(realpath "$PANEL_KEYSTORE")
@@ -27,8 +31,8 @@ EXTBRIDGE_KEYSTORE="$KEY" EXTBRIDGE_KEYSTORE_PASS="$PANEL_STOREPASS" "${PANEL_GR
 APK=$(find helper/build/outputs/apk/release -name '*.apk' | head -1); test -n "$APK"
 "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$OUT/signer.txt"
 grep -Fqi "$PIN" "$OUT/signer.txt"
-"$BT/aapt" dump badging "$APK" | grep -F "package: name='com.kumuze.extbridge.helper'"
+"$BT/aapt" dump badging "$APK" | grep -F "package: name='$PACKAGE'"
 test "$(unzip -p "$APK" assets/extbridge.jar | sha256sum | cut -d' ' -f1)" = "$(sha256sum helper/assets/extbridge.jar | cut -d' ' -f1)"
-cp "$APK" "$OUT/ExtBridge-3.5.6-konon.panel.1.apk"
+cp "$APK" "$OUT/ExtBridge-3.5.6-konon.panel.2.apk"
 cp start_extbridge.sh "$OUT/start_konon_extbridge.sh"
-(cd "$OUT" && sha256sum ExtBridge-3.5.6-konon.panel.1.apk > SHA256SUMS)
+(cd "$OUT" && sha256sum ExtBridge-3.5.6-konon.panel.2.apk > SHA256SUMS)
