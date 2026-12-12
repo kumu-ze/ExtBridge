@@ -33,6 +33,6 @@ APK=$(find helper/build/outputs/apk/release -name '*.apk' | head -1); test -n "$
 grep -Fqi "$PIN" "$OUT/signer.txt"
 "$BT/aapt" dump badging "$APK" | grep -F "package: name='$PACKAGE'"
 test "$(unzip -p "$APK" assets/extbridge.jar | sha256sum | cut -d' ' -f1)" = "$(sha256sum helper/assets/extbridge.jar | cut -d' ' -f1)"
-cp "$APK" "$OUT/ExtBridge-3.5.6-konon.panel.2.apk"
+cp "$APK" "$OUT/ExtBridge-3.5.6-konon.panel.3.apk"
 cp start_extbridge.sh "$OUT/start_konon_extbridge.sh"
-(cd "$OUT" && sha256sum ExtBridge-3.5.6-konon.panel.2.apk > SHA256SUMS)
+(cd "$OUT" && sha256sum ExtBridge-3.5.6-konon.panel.3.apk > SHA256SUMS)

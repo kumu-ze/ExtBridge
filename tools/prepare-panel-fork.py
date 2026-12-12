@@ -12,7 +12,7 @@ side_by_side = os.environ.get("PANEL_TEST_SIDE_BY_SIDE") == "1"
 namespace = "com.kumuze.extbridge.v2" if side_by_side else "com.kumuze.extbridge"
 staging_prefix = "konon2_extbridge" if side_by_side else "konon_extbridge"
 staging_apk_prefix = "konon2_extb_" if side_by_side else "konon_extb_"
-label = "ExtBridge · Konon 测试 2" if side_by_side else "ExtBridge · Konon"
+label = "ExtBridge · Konon 并存版" if side_by_side else "ExtBridge · Konon"
 daemon_pattern = namespace.replace(".", "[.]") + "[.]daemon[.]ExtBridge([[:space:]]|$)"
 upstream = "e4f67b3012a16633006c64bfc9d5a95c7bdda10826bd729777c2a3066f49117c"
 if not re.fullmatch("[0-9a-f]{64}", pin) or pin == upstream:
@@ -45,8 +45,8 @@ for path in out.rglob("*"):
     if path.name == "AndroidManifest.xml":
         new = new.replace('android:label="ExtBridge"', f'android:label="{label}"')
     if path.name == "build.gradle.kts" and path.parent.name == "helper":
-        new = new.replace('versionName = "3.5.6"', 'versionName = "3.5.6-konon.panel.2"')
-        new = new.replace('versionCode = 29', 'versionCode = 30')
+        new = new.replace('versionName = "3.5.6"', 'versionName = "3.5.6-konon.panel.3"')
+        new = new.replace('versionCode = 29', 'versionCode = 31')
     if new != old:
         path.write_text(new)
 daemon = (out / "bridge/src/com/extbridge/daemon/ExtBridge.java").read_text()
