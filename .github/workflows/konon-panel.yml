@@ -49,7 +49,7 @@ jobs:
         with:
           name: ExtBridge-Konon-Android17
           path: |
-            build/panel/ExtBridge-3.5.6-konon.panel.3.apk
+            build/panel/ExtBridge-3.5.6-konon.panel.4.apk
             build/panel/SHA256SUMS
             build/panel/signer.txt
             build/panel/start_konon_extbridge.sh

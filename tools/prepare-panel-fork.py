@@ -45,8 +45,8 @@ for path in out.rglob("*"):
     if path.name == "AndroidManifest.xml":
         new = new.replace('android:label="ExtBridge"', f'android:label="{label}"')
     if path.name == "build.gradle.kts" and path.parent.name == "helper":
-        new = new.replace('versionName = "3.5.6"', 'versionName = "3.5.6-konon.panel.3"')
-        new = new.replace('versionCode = 29', 'versionCode = 31')
+        new = new.replace('versionName = "3.5.6"', 'versionName = "3.5.6-konon.panel.4"')
+        new = new.replace('versionCode = 29', 'versionCode = 32')
     if new != old:
         path.write_text(new)
 daemon = (out / "bridge/src/com/extbridge/daemon/ExtBridge.java").read_text()

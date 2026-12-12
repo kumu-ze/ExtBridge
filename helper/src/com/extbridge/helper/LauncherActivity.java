@@ -546,7 +546,7 @@ public class LauncherActivity extends Activity {
         });
         mGrid.setOnItemLongClickListener((parent, view, position, id) -> {
             if (position >= 0 && position < mApps.size()) {
-                showAppModeDialog(mApps.get(position));
+                showDesktopIconMenu(mApps.get(position));
                 return true;
             }
             return false;
@@ -917,10 +917,14 @@ public class LauncherActivity extends Activity {
     }
 
     private void saveHiddenIcons(Set<String> hidden) {
+        saveHiddenIcons(hidden, null);
+    }
+
+    private void saveHiddenIcons(Set<String> hidden, String feedback) {
         mHiddenIcons = new HashSet<>(hidden);
         iconPrefs().edit().putStringSet(HIDDEN_ICONS, new HashSet<>(mHiddenIcons)).apply();
         applyFilter(mQuery);
-        Toast.makeText(this, "仅 Konon 桌面和搜索：已隐藏 " + hiddenIconCount()
+        Toast.makeText(this, feedback != null ? feedback : "仅 Konon 桌面和搜索：已隐藏 " + hiddenIconCount()
                 + " 项，设置和控制入口始终保留", Toast.LENGTH_SHORT).show();
     }
 
@@ -968,6 +972,30 @@ public class LauncherActivity extends Activity {
                 .show();
     }
 
+    // A desktop context click is about the shortcut first, not the app's display mode.
+    private void showDesktopIconMenu(AppEntry e) {
+        if (e == null || (mOpenDialog != null && mOpenDialog.isShowing())) return;
+        if (DesktopIconVisibility.protectedPackage(getPackageName(), e.pkg)) {
+            showAppModeDialog(e);
+            return;
+        }
+        mOpenDialog = new AlertDialog.Builder(this)
+                .setTitle(e.label)
+                .setItems(new String[]{"从桌面移除", "显示和分屏设置"}, (dialog, action) -> {
+                    if (mOpenDialog == dialog) mOpenDialog = null;
+                    if (action == 0) {
+                        Set<String> edit = new HashSet<>(mHiddenIcons);
+                        DesktopIconVisibility.choose(edit, getPackageName(), e.pkg, e.cls, false);
+                        saveHiddenIcons(edit, "已移除桌面图标。可从「桌面图标」恢复，应用没有卸载。");
+                    } else {
+                        showAppModeDialog(e);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .setOnDismissListener(d -> { if (mOpenDialog == d) mOpenDialog = null; })
+                .show();
+    }
+
     private void showAppModeDialog(AppEntry e) {
         if (e == null) return;
         int cur = getAppModeLocal(e.pkg);
@@ -1007,14 +1035,6 @@ public class LauncherActivity extends Activity {
                 .setOnDismissListener(d -> {
                     if (mOpenDialog == d) mOpenDialog = null;
                 });
-        if (!DesktopIconVisibility.protectedPackage(getPackageName(), e.pkg)) {
-            boolean shown = DesktopIconVisibility.show(mHiddenIcons, getPackageName(), e.pkg, e.cls);
-            menu.setNeutralButton(shown ? "隐藏此图标" : "显示此图标", (dialog, which) -> {
-                Set<String> edit = new HashSet<>(mHiddenIcons);
-                DesktopIconVisibility.choose(edit, getPackageName(), e.pkg, e.cls, !shown);
-                saveHiddenIcons(edit);
-            });
-        }
         mOpenDialog = menu.show();
     }
 
@@ -1109,7 +1129,7 @@ public class LauncherActivity extends Activity {
                         && (ev.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) {
                     AlertDialog dlg = mOpenDialog;
                     if (dlg == null || !dlg.isShowing()) {
-                        showAppModeDialog(e);
+                        showDesktopIconMenu(e);
                     }
                     return true;
                 }
@@ -1120,7 +1140,7 @@ public class LauncherActivity extends Activity {
                         && ev.getActionButton() == MotionEvent.BUTTON_SECONDARY) {
                     AlertDialog dlg = mOpenDialog;
                     if (dlg == null || !dlg.isShowing()) {
-                        showAppModeDialog(e);
+                        showDesktopIconMenu(e);
                     }
                     return true;
                 }
